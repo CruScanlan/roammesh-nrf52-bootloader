@@ -122,6 +122,16 @@ extern void tusb_hal_nrf_power_event(uint32_t event);
 #error "BUTTON_DFU_HOLD requires BUTTON_DFU_HOLD_MS (hold duration, ms) in board.h"
 #endif
 
+// The staged hold (see check_dfu_mode) is one option with three parts.
+#if defined(BUTTON_DFU_HOLD_OTA_MS)
+  #if !defined(BUTTON_DFU_HOLD) || !defined(BUTTON_DFU_HOLD_CANCEL_MS) || !defined(BUTTON_DFU_OTA_WAIT_MS)
+  #error "BUTTON_DFU_HOLD_OTA_MS requires BUTTON_DFU_HOLD, BUTTON_DFU_HOLD_CANCEL_MS and BUTTON_DFU_OTA_WAIT_MS in board.h"
+  #endif
+  #if !(BUTTON_DFU_HOLD_MS < BUTTON_DFU_HOLD_OTA_MS && BUTTON_DFU_HOLD_OTA_MS < BUTTON_DFU_HOLD_CANCEL_MS)
+  #error "The hold stages must be ordered: BUTTON_DFU_HOLD_MS < BUTTON_DFU_HOLD_OTA_MS < BUTTON_DFU_HOLD_CANCEL_MS"
+  #endif
+#endif
+
 // Allow for using reset button essentially to swap between application and bootloader.
 // This is controlled by a flag in the app and is the behavior of CPX and all Arcade boards when using MakeCode.
 // DFU_DBL_RESET magic is used to determined which mode is entered
@@ -288,6 +298,61 @@ static void ota_vbus_event(uint32_t soc_evt) {
 #define ota_vbus_recheck()
 #endif
 
+#if defined(BUTTON_DFU_HOLD_OTA_MS)
+// LED for the hold stages, on boards that drive it as plain GPIO.
+#ifdef LED_DFU_GPIO
+#define hold_led(red, green, blue) led_dfu_gpio_write(red, green, blue)
+#else
+#define hold_led(red, green, blue)
+#endif
+
+// BLE OTA DFU entered by the button hold, with a valid application installed.
+// Nobody asked for an update through the application, so the hold may have
+// been an accident: until a phone connects, the wait ends after
+// BUTTON_DFU_OTA_WAIT_MS, or at once on a new button press, and the
+// application boots. It ends as the idle timeout in bootloader.c does. The
+// first connection stops this for good and that timeout takes over.
+#define OTA_BUTTON_POLL_MS        50
+#define OTA_BUTTON_RELEASED_POLLS 4 // the button must be seen up this long before a press counts
+#define OTA_BUTTON_PRESSED_POLLS  2
+APP_TIMER_DEF(_ota_button_timer);
+static uint32_t _ota_button_wait_ms;
+static uint8_t  _ota_button_released_polls;
+static uint8_t  _ota_button_pressed_polls;
+
+static void ota_button_timer_handler(void* p_context) {
+  (void) p_context;
+
+  if (_ota_connected) {
+    app_timer_stop(_ota_button_timer);
+    return;
+  }
+
+  _ota_button_wait_ms += OTA_BUTTON_POLL_MS;
+
+  if (!button_pressed(BUTTON_DFU_HOLD)) {
+    _ota_button_pressed_polls = 0;
+    if (_ota_button_released_polls < OTA_BUTTON_RELEASED_POLLS) _ota_button_released_polls++;
+  } else if (_ota_button_released_polls >= OTA_BUTTON_RELEASED_POLLS) {
+    _ota_button_pressed_polls++;
+  }
+
+  if (_ota_button_pressed_polls >= OTA_BUTTON_PRESSED_POLLS || _ota_button_wait_ms >= BUTTON_DFU_OTA_WAIT_MS) {
+    app_timer_stop(_ota_button_timer);
+    dfu_update_status_t update_status = { .status_code = DFU_TIMEOUT };
+    bootloader_dfu_update_process(update_status);
+  }
+}
+
+static void ota_button_wait_start(void) {
+  _ota_button_wait_ms        = 0;
+  _ota_button_released_polls = 0;
+  _ota_button_pressed_polls  = 0;
+  app_timer_create(&_ota_button_timer, APP_TIMER_MODE_REPEATED, ota_button_timer_handler);
+  app_timer_start(_ota_button_timer, APP_TIMER_TICKS(OTA_BUTTON_POLL_MS), NULL);
+}
+#endif
+
 static void check_dfu_mode(void) {
   uint32_t const gpregret = NRF_POWER->GPREGRET;
 
@@ -329,6 +394,47 @@ static void check_dfu_mode(void) {
   // skipped: only an uninterrupted hold of BUTTON_DFU_HOLD_MS enters DFU, and
   // it selects UF2 rather than the OTA default so the mass-storage drive comes
   // up. Releasing the button early boots the application as normal.
+#if defined(BUTTON_DFU_HOLD_OTA_MS)
+  // Staged hold: a board that also defines BUTTON_DFU_HOLD_OTA_MS chooses the
+  // mode by when the button is released, the same with or without USB power.
+  //   under BUTTON_DFU_HOLD_MS           LED off     boot the application
+  //   from  BUTTON_DFU_HOLD_MS           LED white   UF2 DFU
+  //   from  BUTTON_DFU_HOLD_OTA_MS       LED blue    BLE OTA DFU
+  //   at    BUTTON_DFU_HOLD_CANCEL_MS    LED off     boot, button still down or not
+  // The BLE stage is the one way to replace an application that boots and then
+  // misbehaves without a computer: such an application never asks for OTA.
+  // The cancel stage keeps a stuck button from holding the board here.
+  bool ota_button_entry = false;
+  if (!dfu_start) {
+    enum { HOLD_BOOT, HOLD_UF2, HOLD_OTA } stage = HOLD_BOOT;
+    uint32_t held_ms = 0;
+    while (button_pressed(BUTTON_DFU_HOLD)) {
+      if (held_ms >= BUTTON_DFU_HOLD_CANCEL_MS) {
+        stage = HOLD_BOOT;
+        hold_led(false, false, false);
+        break;
+      }
+      if (held_ms >= BUTTON_DFU_HOLD_OTA_MS) {
+        stage = HOLD_OTA;
+        hold_led(false, false, true);
+      } else if (held_ms >= BUTTON_DFU_HOLD_MS) {
+        stage = HOLD_UF2;
+        hold_led(true, true, true);
+      }
+      NRFX_DELAY_MS(BUTTON_DFU_HOLD_POLL_MS);
+      held_ms += BUTTON_DFU_HOLD_POLL_MS;
+    }
+
+    if (stage == HOLD_UF2) {
+      dfu_start = true;
+      uf2_dfu   = true;
+    } else if (stage == HOLD_OTA) {
+      // uf2_dfu stays clear, so the OTA default below selects BLE OTA DFU.
+      dfu_start        = true;
+      ota_button_entry = true;
+    }
+  }
+#else
   if (!dfu_start) {
     uint32_t held_ms = 0;
     while (button_pressed(BUTTON_DFU_HOLD)) {
@@ -341,6 +447,7 @@ static void check_dfu_mode(void) {
       held_ms += BUTTON_DFU_HOLD_POLL_MS;
     }
   }
+#endif
 #else
   // DFU button pressed
   dfu_start = dfu_start || button_pressed(BUTTON_DFU);
@@ -405,6 +512,10 @@ static void check_dfu_mode(void) {
       _sd_inited = true;
       ble_stack_init();
       ota_vbus_watch_init(vbus_present);
+#if defined(BUTTON_DFU_HOLD_OTA_MS)
+      // With no application there is nothing to boot, so the wait stays.
+      if (ota_button_entry && valid_app) ota_button_wait_start();
+#endif
     } else {
       led_state(STATE_USB_UNMOUNTED);
       usb_init(serial_only_dfu);

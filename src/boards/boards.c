@@ -44,7 +44,7 @@ void neopixel_teardown(void);
 // RGB LED on LED_RED_PIN / LED_GREEN_PIN / LED_BLUE_PIN driven as plain GPIO,
 // for boards that do not use the PWM status LED. No peripheral owns the pins,
 // so board_teardown()'s pin reset is all the cleanup it needs.
-static void led_dfu_gpio_write(bool red, bool green, bool blue) {
+void led_dfu_gpio_write(bool red, bool green, bool blue) {
   nrf_gpio_pin_write(LED_RED_PIN, red ? LED_STATE_ON : 1 - LED_STATE_ON);
   nrf_gpio_pin_write(LED_GREEN_PIN, green ? LED_STATE_ON : 1 - LED_STATE_ON);
   nrf_gpio_pin_write(LED_BLUE_PIN, blue ? LED_STATE_ON : 1 - LED_STATE_ON);

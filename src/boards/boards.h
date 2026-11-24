@@ -99,6 +99,10 @@ void led_pwm_teardown(void);
 void led_pwm_disable(uint32_t led_index);
 void led_pwm_enable(uint32_t led_index);
 void led_state(uint32_t state);
+#ifdef LED_DFU_GPIO
+// Plain-GPIO RGB LED, for boards that do not use the PWM status LED.
+void led_dfu_gpio_write(bool red, bool green, bool blue);
+#endif
 void led_tick(void);
 
 //--------------------------------------------------------------------+
