@@ -1,6 +1,6 @@
 # MeshTracker X1: DFU button gesture spec
 
-**Status: agreed with the owner, 24 November 2026. Implemented for `mesh_tracker_x1`; the acceptance tests on hardware have not been run.** The owner's choices are listed under Decisions. Whether to offer this upstream is deferred.
+**Status: agreed with the owner, 24 November 2026. Implemented for `mesh_tracker_x1` and run on one X1 on 8 December 2026: acceptance tests 1, 2, 3, 5, 6, 9, 10 and 11 pass; 4, 7 and 8 have not been run. See Test results.** The owner's choices are listed under Decisions. Whether to offer this upstream is deferred.
 
 ## Goal
 
@@ -104,6 +104,30 @@ Run each with working firmware installed unless stated.
 9. Short press at power-on boots with no visible delay.
 10. A T1000-E build is byte-identical with and without the change.
 11. The X1 image still fits the 38 KB bootloader region.
+
+## Test results
+
+Run on 8 December 2026 on one MeshTracker X1 with Meshtastic 2.8.3.65961e2 installed and bootloader `2.6.1-rm1-1-g365e9ae`, installed by UF2 over `2.6.1-rm1`. The owner worked the button and watched the LED. A Linux computer watched the radio's USB enumeration and Bluetooth advertising.
+
+| # | Result | Evidence |
+| --- | --- | --- |
+| 1 | Pass | On battery from off: a 2 s hold booted; release in white booted after the UF2 wait and never advertised as `MTX1_DFU`; release in blue advertised as `MTX1_DFU` and a press booted the firmware; a hold past 9 s booted. |
+| 2 | Pass | Release in white on a computer: the drive mounted and `INFO_UF2.TXT` was read from it. |
+| 3 | Pass | Release in blue on a computer: `MTX1_DFU` advertised at the application's address plus one, and no USB device enumerated. |
+| 4 | Not run | |
+| 5 | Pass, with a computer as the client | From blue, `tools/ble_legacy_dfu.py flash` sent Meshtastic 2.8.3.65961e2 (518,840 bytes) in 360 s; the bootloader validated it and the firmware booted. Not tried from a phone. |
+| 6 | Pass | With no client: firmware back on USB 60.4 s after `MTX1_DFU` was first seen. With one press about 9 s in: back after 9.1 s. |
+| 7 | Not run on this build | It passed on `2.6.1-rm1`, entered from the application rather than the button. |
+| 8 | Not run | |
+| 9 | Pass | A short press from off booted with no bootloader LED. |
+| 10 | Pass | `t1000_e` update UF2 has the same SHA-256 with and without the change (fixed version string and build date). |
+| 11 | Pass | 33,632 bytes of the 38 KB region. |
+
+Notes from the run:
+
+- The 60 s limit and press-to-exit apply only while an application is installed. With none there is nothing to boot, so the wait stays, as in 2.6.1.
+- A press ends the Bluetooth wait once the button has been seen up for about 200 ms and then down for about 100 ms, so the release that selected blue does not count.
+- Meshtastic 2.8.3 ignores its own power-off hold for the first 30 s after boot, and powers off on release. A power-off that seems not to work straight after a boot is the firmware, not the bootloader.
 
 ## Decisions
 
