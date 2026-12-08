@@ -1,11 +1,12 @@
 # Adafruit nRF52 Bootloader Changelog
 
 Entries with an `-rm` suffix are RoamMesh's fork of Meshtastic's bootloader:
-`2.6.1-rm1` is Meshtastic 2.6.1 plus the changes listed under it. 2.6.0 and the
+`2.6.1-rm1` is Meshtastic 2.6.1 plus the changes listed under it, and each later
+`-rm` release adds its own to the one before. 2.6.0 and the
 OTAFIX 2.x entries below it are Meshtastic's fork; everything from 0.6.2 down
 predates it and is upstream Adafruit history, kept for provenance.
 
-## Unreleased
+## 2.6.1-rm2
 
 - `mesh_tracker_x1` chooses its DFU mode by how long the button is held through boot, the same with or without USB power: released from 3 s the LED is white and it enters UF2 DFU, released from 6 s the LED is blue and it enters BLE OTA DFU, and at 9 s it boots the application whether or not the button is still down. Before, the hold entered UF2 DFU at 3 s while still held, and there was no button route to BLE OTA DFU, so an application that booted and then misbehaved could not be replaced without a computer. BLE OTA DFU entered this way with an application installed ends after 60 s, or at once on a button press, unless a phone connects first; after a connection the 6 minute idle timeout applies as before. New board options `BUTTON_DFU_HOLD_OTA_MS`, `BUTTON_DFU_HOLD_CANCEL_MS` and `BUTTON_DFU_OTA_WAIT_MS`; `t1000_e` does not define them and is unchanged. The behaviour is specified in `docs/x1-dfu-gesture-spec.md`. Run on one MeshTracker X1 with Meshtastic 2.8.3: each stage on battery and on a computer, the 60 s limit, press-to-exit, and a complete BLE update entered from the blue stage all behave as specified. Not run: entry on a power bank, an interrupted transfer after a button entry, and the gesture with no application installed.
 
