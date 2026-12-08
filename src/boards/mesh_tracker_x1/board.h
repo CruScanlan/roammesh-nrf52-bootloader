@@ -68,9 +68,22 @@
 #define BUTTON_2              BUTTON_1       // no usable second button, P0.18 is RESET
 #define BUTTON_PULL           NRF_GPIO_PIN_PULLDOWN
 
-// Hold the primary button through boot for this long to force UF2 DFU.
-#define BUTTON_DFU_HOLD       BUTTON_1
-#define BUTTON_DFU_HOLD_MS    3000
+/* Hold the primary button through boot and release it on the stage you want
+ * (see the staged hold in src/main.c). The LED shows the stage, and the stages
+ * are the same with or without USB power:
+ *   released before 3 s          LED off     boot the application
+ *   released from 3 s to 6 s     LED white   UF2 DFU
+ *   released from 6 s to 9 s     LED blue    BLE OTA DFU
+ *   still held at 9 s            LED off     boot the application
+ * The application wakes from System OFF on this button, so a long press to
+ * power on can land in a DFU stage by accident. UF2 DFU with no host ends after
+ * 3 s; BLE OTA DFU entered this way ends after BUTTON_DFU_OTA_WAIT_MS, or on a
+ * button press, unless a phone connects first. */
+#define BUTTON_DFU_HOLD           BUTTON_1
+#define BUTTON_DFU_HOLD_MS        3000
+#define BUTTON_DFU_HOLD_OTA_MS    6000
+#define BUTTON_DFU_HOLD_CANCEL_MS 9000
+#define BUTTON_DFU_OTA_WAIT_MS    60000
 
 //--------------------------------------------------------------------+
 // BLE OTA
